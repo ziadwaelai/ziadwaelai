@@ -440,7 +440,17 @@ def fetch_stats():
                 break
             page += 1
         year = date.today().year
-        commits = github_json(f"/search/commits?q=author:{user}+committer-date:>={year}-01-01")["total_count"]
+        # Same number as the "N contributions in YEAR" heading on the profile graph
+        # (commits, PRs, issues, reviews; private ones too if shown on the profile).
+        import re
+        req = urllib.request.Request(f"https://github.com/users/{user}/contributions?from={year}-01-01&to={year}-12-31",
+                                     headers={"User-Agent": "readme-generator"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            page_html = r.read().decode("utf-8", "replace")
+        m = re.search(r"([\d,]+)\s+contributions?\s+in\s+" + str(year), page_html)
+        if not m:
+            raise ValueError("contribution total not found on the profile graph page")
+        commits = int(m.group(1).replace(",", ""))
         stats = {"stars": stars, "repos": profile["public_repos"], "followers": profile["followers"],
                  "commits": commits, "year": year}
         CACHE.mkdir(exist_ok=True)
@@ -459,7 +469,8 @@ def build_stats():
     stats = fetch_stats()
     keys = [k for k in CFG.get("stats", ["stars", "repos", "followers", "commits"]) if k in PIXEL_ICONS]
     labels = {"stars": "stars earned", "repos": "public repos", "followers": "followers",
-              "commits": f"commits in {stats.get('year', '')}"}
+              "commits": "contributions"}
+    suffix = {"commits": f"in {stats.get('year', '')}"}   # small dim text after the number
     W, gap, side = 840, 14, 24
     tile_w = (W - 2 * side - gap * (len(keys) - 1)) / len(keys)
     tile_h, top = 104, 54
@@ -510,6 +521,9 @@ def build_stats():
             delay = t0 + 0.2 + j * 0.08
             body.append(f'<g class="roll" style="--to:{-stop * lh}px;animation-delay:{delay:.2f}s">{col}</g>')
         body.append("</g>")
+        if k in suffix:
+            body.append(f'<text class="lbl" style="animation-delay:{t0 + 1.6:.2f}s" x="{nx + dw * len(digits) + 10:.1f}" y="{ny + lh - 10}" '
+                        f'font-family="{MONO}" font-size="12" fill="{DIM}">{escape(suffix[k])}</text>')
     parts.append("</defs>")
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">
 <style>{style}</style>
