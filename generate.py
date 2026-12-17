@@ -405,6 +405,120 @@ def build_stack():
     (ASSETS / "stack.svg").write_text(svg, encoding="utf-8")
 
 
+# ---------------------------------------------------------------- stats.svg
+PIXEL_ICONS = {
+    "stars": ["0001000", "0011100", "1111111", "0111110", "0011100", "0110110", "1100011"],
+    "repos": ["1110000", "1111111", "1000001", "1000001", "1000001", "1000001", "1111111"],
+    "followers": ["0011100", "0111110", "0111110", "0011100", "0000000", "0111110", "1111111"],
+    "commits": ["0001000", "0001000", "0011100", "1110111", "0011100", "0001000", "0001000"],
+}
+
+
+def github_json(path):
+    """GitHub REST call. Uses GITHUB_TOKEN when set (as in the GitHub Action), anonymous otherwise."""
+    import os
+    headers = {"User-Agent": "readme-generator", "Accept": "application/vnd.github+json"}
+    if os.environ.get("GITHUB_TOKEN"):
+        headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
+    req = urllib.request.Request(f"https://api.github.com{path}", headers=headers)
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read())
+
+
+def fetch_stats():
+    """Live numbers from GitHub, cached in .cache/stats.json for offline runs."""
+    from datetime import date
+    user = CFG["username"]
+    cache = CACHE / "stats.json"
+    try:
+        profile = github_json(f"/users/{user}")
+        stars, page = 0, 1
+        while True:
+            repos = github_json(f"/users/{user}/repos?per_page=100&type=owner&page={page}")
+            stars += sum(r["stargazers_count"] for r in repos if not r["fork"])
+            if len(repos) < 100:
+                break
+            page += 1
+        year = date.today().year
+        commits = github_json(f"/search/commits?q=author:{user}+committer-date:>={year}-01-01")["total_count"]
+        stats = {"stars": stars, "repos": profile["public_repos"], "followers": profile["followers"],
+                 "commits": commits, "year": year}
+        CACHE.mkdir(exist_ok=True)
+        cache.write_text(json.dumps(stats), encoding="utf-8")
+    except Exception as e:
+        if not cache.exists():
+            raise SystemExit(f"Could not fetch GitHub stats: {e}")
+        print(f"(offline, using cached stats: {e})")
+        stats = json.loads(cache.read_text(encoding="utf-8"))
+    return stats
+
+
+def build_stats():
+    """Stat tiles in the terminal style: a pixel icon that assembles block by block,
+    and a number that rolls up like an odometer."""
+    stats = fetch_stats()
+    keys = [k for k in CFG.get("stats", ["stars", "repos", "followers", "commits"]) if k in PIXEL_ICONS]
+    labels = {"stars": "stars earned", "repos": "public repos", "followers": "followers",
+              "commits": f"commits in {stats.get('year', '')}"}
+    W, gap, side = 840, 14, 24
+    tile_w = (W - 2 * side - gap * (len(keys) - 1)) / len(keys)
+    tile_h, top = 104, 54
+    H = top + tile_h + 20
+    fs, lh = 34, 42            # number font size and odometer line height
+    dw = fs * 0.6              # monospace digit width
+    px = 4                     # icon pixel size
+    rnd = random.Random(3)
+
+    style = (
+        "@keyframes pop{0%{opacity:0;transform:scale(.2)}70%{opacity:1;transform:scale(1.3)}100%{opacity:1;transform:none}}"
+        ".px{opacity:0;transform-box:fill-box;transform-origin:center;animation:pop .3s ease-out forwards}"
+        ".roll{animation:roll 1.8s cubic-bezier(.15,.85,.25,1) forwards}"
+        "@keyframes roll{from{transform:translateY(0)}to{transform:translateY(var(--to))}}"
+        "@keyframes fade{from{opacity:0}to{opacity:1}}"
+        ".lbl{opacity:0;animation:fade .4s ease-out forwards}"
+    )
+    parts = [label(24, 34, "stats", f"gh api users/{CFG['username']}"), "<defs>"]
+    body = []
+    for i, k in enumerate(keys):
+        x = side + i * (tile_w + gap)
+        y = top
+        t0 = 0.3 + i * 0.25
+        body.append(f'<rect x="{x:.1f}" y="{y}" width="{tile_w:.1f}" height="{tile_h}" rx="8" fill="{mix(CARD, ACCENT, .04)}" stroke="{BORDER}"/>')
+        # pixel icon, top-left of the tile
+        ix, iy = x + 16, y + 16
+        for gy, row in enumerate(PIXEL_ICONS[k]):
+            for gx, bit in enumerate(row):
+                if bit == "1":
+                    d = t0 + (gx + rnd.random() * 3) * 0.04
+                    body.append(f'<rect class="px" style="animation-delay:{d:.2f}s" x="{ix + gx * px}" y="{iy + gy * px}" '
+                                f'width="{px - .6}" height="{px - .6}" fill="{RAMP[rnd.choice([3, 4, 4, 5])]}"/>')
+        body.append(f'<text class="lbl" style="animation-delay:{t0 + .3:.2f}s" x="{ix + 7 * px + 10}" y="{iy + 21}" '
+                    f'font-family="{MONO}" font-size="12" fill="{DIM}">{escape(labels[k])}</text>')
+        # odometer number, bottom-left of the tile
+        digits = str(stats.get(k, 0))
+        nx, ny = x + 16, y + 56           # top of the number window
+        parts.append(f'<clipPath id="w{i}"><rect x="{nx}" y="{ny}" width="{dw * len(digits) + 4:.1f}" height="{lh}"/></clipPath>')
+        body.append(f'<g clip-path="url(#w{i})">')
+        for j, ch in enumerate(digits):
+            spins = 1 + j                               # right-most digits spin more, like a real counter
+            stop = spins * 10 + int(ch)
+            col = "".join(
+                f'<text x="{nx + j * dw:.1f}" y="{ny + lh * (n + 1) - 10}" font-family="{MONO}" font-size="{fs}" '
+                f'font-weight="700" fill="{ACCENT}">{n % 10}</text>'
+                for n in range(stop + 1)
+            )
+            delay = t0 + 0.2 + j * 0.08
+            body.append(f'<g class="roll" style="--to:{-stop * lh}px;animation-delay:{delay:.2f}s">{col}</g>')
+        body.append("</g>")
+    parts.append("</defs>")
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">
+<style>{style}</style>
+<rect x=".5" y=".5" width="{W - 1}" height="{H - 1}" rx="12" fill="{CARD}" stroke="{BORDER}"/>
+{"".join(parts)}{"".join(body)}
+</svg>'''
+    (ASSETS / "stats.svg").write_text(svg, encoding="utf-8")
+
+
 # ---------------------------------------------------------------- README.md + preview
 def build_readme():
     readme = f'''<p align="center">
@@ -413,6 +527,10 @@ def build_readme():
 
 <p align="center">
   <img src="./assets/gitlog.svg" width="100%" alt="Recent activity" />
+</p>
+
+<p align="center">
+  <img src="./assets/stats.svg" width="100%" alt="GitHub stats" />
 </p>
 
 <p align="center">
@@ -445,6 +563,7 @@ if __name__ == "__main__":
         old.unlink()
     build_header()
     build_gitlog()
+    build_stats()
     build_stack()
     build_readme()
-    print("Generated assets/header.svg, assets/gitlog.svg, assets/stack.svg, README.md, preview.html")
+    print("Generated assets/header.svg, assets/gitlog.svg, assets/stats.svg, assets/stack.svg, README.md, preview.html")
