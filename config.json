@@ -1,0 +1,50 @@
+{
+  "username": "ziadwaelai",
+  "display_name": "ZIAD",
+  "photo": "github",
+  "avatar_style": "color",
+  "randomness": 7,
+  "accent": "#39d353",
+  "ramp": [
+    "#0e4429",
+    "#006d32",
+    "#26a641",
+    "#2ea043",
+    "#39d353",
+    "#7ee787"
+  ],
+  "commits": [
+    {
+      "hash": "0c7cb47",
+      "head": true,
+      "message": "shipping a new side project, deployed and live",
+      "when": "today"
+    },
+    {
+      "hash": "560c3c6",
+      "message": "learning something new about distributed systems",
+      "when": "this week"
+    },
+    {
+      "hash": "d9c640b",
+      "message": "rolled out zero-downtime deploys at work",
+      "when": "last week"
+    },
+    {
+      "hash": "abc6042",
+      "message": "wrote a CLI tool that saves my team an hour a day",
+      "when": "Nov 2026"
+    },
+    {
+      "hash": "0a8c796",
+      "message": "started writing about the things I build",
+      "when": "Oct 2026"
+    },
+    {
+      "hash": "52965e8",
+      "message": "init: software engineer",
+      "when": ""
+    }
+  ],
+  "stack": "py,django,elasticsearch,pytorch,tensorflow,sklearn,opencv,nodejs,kotlin,spring,docker,kubernetes,aws,postgres,git,linux"
+}
